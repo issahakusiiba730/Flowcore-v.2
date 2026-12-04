@@ -1,5 +1,5 @@
 'use strict';
-const CACHE = 'flowcore-v2';
+const CACHE = 'flowcore-v3';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'icon.svg', 'manifest.webmanifest'];
 
 self.addEventListener('install', e => {
