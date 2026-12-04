@@ -1,7 +1,7 @@
 'use strict';
 
 /* ================= Cloud connection ================= */
-const SUPABASE_URL = 'https://pzgbwpubcgjeizrzbeae.supabase.com';
+const SUPABASE_URL = 'https://pzgbwpubcgjeizrzbeae.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_cXoVwZhAeMncubYskuuerQ_nyCUrxDE';
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 let user = null;
