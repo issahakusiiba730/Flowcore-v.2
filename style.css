@@ -21,3 +21,4 @@
 .content{padding-bottom:90px}footer{padding-bottom:78px}#toast{bottom:84px}
 .table-wrap{-webkit-overflow-scrolling:touch}
 }
+body.logged-out .sidebar,body.logged-out .mobile-nav{display:none!important}body.logged-out .breadcrumb{visibility:hidden}
