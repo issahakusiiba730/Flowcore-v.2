@@ -1,10 +1,18 @@
 'use strict';
 
 /* ================= Cloud connection ================= */
+// Paste your own project URL and publishable key between the quotes.
 const SUPABASE_URL = 'https://pzgbwpubcgjeizrzbeae.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_cXoVwZhAeMncubYskuuerQ_nyCUrxDE';
-const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+let sb = null;
 let user = null;
+let bootError = '';
+try {
+  sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+} catch (e) {
+  bootError = 'Could not start the cloud connection. Check the URL and key at the top of app.js.';
+}
 
 /* ================= Config & data ================= */
 const KEY = 'flowcore_demo_v1';
@@ -34,7 +42,7 @@ async function load() {
     if (data) return normalize(data.data);
     // First login: bring over any data saved earlier on this phone.
     let local = null;
-    try { local = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
+    try { local = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { local = null; }
     return normalize(local);
   } catch (e) {
     toast('Could not load your data. Check your connection.');
@@ -42,9 +50,10 @@ async function load() {
   }
 }
 
-// Cloud save: writes this user's own row.
+// Cloud save: writes this user's own row, one write at a time.
 let saving = Promise.resolve();
 function save() {
+  if (!sb || !user) return;
   const snapshot = JSON.parse(JSON.stringify(db));
   saving = saving.then(async () => {
     const { error } = await sb.from('flowcore_data')
@@ -56,7 +65,6 @@ function save() {
 function setStatus(text) {
   const s = document.querySelector('#status');
   if (s) s.innerHTML = '<i></i> ' + text;
-}blocked.'); }
 }
 
 /* ================= Helpers ================= */
@@ -201,7 +209,6 @@ function show() {
   document.querySelectorAll('[data-page]').forEach(b => b.classList.toggle('active', b.dataset.page === page));
   (PAGES[page] || dashboard)();
 }
-
 /* ================= Forms (add / edit) ================= */
 function formConfig(type, r = {}) {
   const f = (name, label, t, value, extra = {}) => ({ name, label, type: t, value, ...extra });
@@ -383,10 +390,8 @@ $('#modal-form').addEventListener('submit', e => {
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
-
 /* ================= Login ================= */
 function loginScreen(message) {
-  document.body.classList.add('logged-out');
   content.innerHTML = `<div class="panel" style="max-width:380px;margin:40px auto">
     <div class="panel-head"><h2>Log in to FlowCore</h2></div>
     <form id="auth-form" style="display:grid;gap:12px;padding:16px">
@@ -401,38 +406,49 @@ function loginScreen(message) {
 document.addEventListener('submit', async e => {
   if (e.target.id !== 'auth-form') return;
   e.preventDefault();
+  const msg = $('#auth-msg');
+  if (!sb) { msg.textContent = bootError || 'Cloud connection is not ready.'; return; }
   const mode = e.submitter ? e.submitter.dataset.mode : 'login';
   const email = e.target.elements.email.value.trim();
   const password = e.target.elements.password.value;
-  const msg = $('#auth-msg');
   msg.textContent = 'Please wait…';
-  if (mode === 'signup') {
-    const { data, error } = await sb.auth.signUp({ email, password });
-    if (error) { msg.textContent = error.message; return; }
-    msg.textContent = data.session ? '' : 'Account created. Check your email and tap the confirmation link, then log in.';
-  } else {
-    const { error } = await sb.auth.signInWithPassword({ email, password });
-    if (error) msg.textContent = error.message;
+  try {
+    if (mode === 'signup') {
+      const { data, error } = await sb.auth.signUp({ email, password });
+      if (error) { msg.textContent = error.message; return; }
+      msg.textContent = data.session ? '' : 'Account created. Check your email and tap the confirmation link, then log in.';
+    } else {
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) msg.textContent = error.message;
+    }
+  } catch (err) {
+    msg.textContent = 'Network problem. Check your connection and try again.';
   }
 });
 
-$('#logout').addEventListener('click', async () => { await sb.auth.signOut(); });
+const logoutBtn = $('#logout');
+if (logoutBtn) logoutBtn.addEventListener('click', async () => { if (sb) await sb.auth.signOut(); });
 
 async function start(session) {
   if (!session) {
     user = null;
-    $('#logout').hidden = true;
+    if (logoutBtn) logoutBtn.hidden = true;
     loginScreen();
     return;
   }
   if (user && user.id === session.user.id) return;
   user = session.user;
-  document.body.classList.remove('logged-out');
-  $('#logout').hidden = false;
+  if (logoutBtn) logoutBtn.hidden = false;
   db = await load();
   setStatus('Saved to the cloud');
   show();
 }
 
-sb.auth.onAuthStateChange((event, session) => { setTimeout(() => start(session), 0); });
-sb.auth.getSession().then(({ data }) => start(data.session));
+if (!sb) {
+  loginScreen(bootError || 'The Supabase library did not load. Check your internet and refresh.');
+} else {
+  loginScreen('Loading…');
+  sb.auth.onAuthStateChange((event, session) => { setTimeout(() => start(session), 0); });
+  sb.auth.getSession().then(({ data }) => start(data.session))
+    .catch(() => loginScreen('Could not reach the cloud. Check your connection and refresh.'));
+}
