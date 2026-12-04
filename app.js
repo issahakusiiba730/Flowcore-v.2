@@ -1,5 +1,11 @@
 'use strict';
 
+/* ================= Cloud connection ================= */
+const SUPABASE_URL = 'https://pzgbwpubcgjeizrzbeae.supabase.com';
+const SUPABASE_KEY = 'sb_publishable_cXoVwZhAeMncubYskuuerQ_nyCUrxDE';
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+let user = null;
+
 /* ================= Config & data ================= */
 const KEY = 'flowcore_demo_v1';
 const LOW_STOCK = 5;
@@ -11,22 +17,46 @@ const initial = () => ({
   inventory: [{ id: 1, name: 'Sample product', sku: 'SKU-001', qty: 12, price: 45 }]
 });
 
-// Safe load: corrupted or missing storage never crashes the app.
+// Safe load: corrupted or missing data never crashes the app.
 function normalize(raw) {
   const base = initial();
   if (!raw || typeof raw !== 'object') return base;
   Object.values(STORE).forEach(k => { base[k] = Array.isArray(raw[k]) ? raw[k] : []; });
   return base;
 }
-function load() {
-  try { return normalize(JSON.parse(localStorage.getItem(KEY) || 'null')); }
-  catch (e) { return initial(); }
-}
-let db = load();
+let db = initial();
 
+// Cloud load: reads this user's own row.
+async function load() {
+  try {
+    const { data, error } = await sb.from('flowcore_data').select('data').eq('user_id', user.id).maybeSingle();
+    if (error) throw error;
+    if (data) return normalize(data.data);
+    // First login: bring over any data saved earlier on this phone.
+    let local = null;
+    try { local = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
+    return normalize(local);
+  } catch (e) {
+    toast('Could not load your data. Check your connection.');
+    return initial();
+  }
+}
+
+// Cloud save: writes this user's own row.
+let saving = Promise.resolve();
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(db)); }
-  catch (e) { toast('Could not save. Browser storage may be full or blocked.'); }
+  const snapshot = JSON.parse(JSON.stringify(db));
+  saving = saving.then(async () => {
+    const { error } = await sb.from('flowcore_data')
+      .upsert({ user_id: user.id, data: snapshot, updated_at: new Date().toISOString() });
+    if (error) toast('Could not save to the cloud. Check your connection.');
+    else setStatus('Saved to the cloud');
+  });
+}
+function setStatus(text) {
+  const s = document.querySelector('#status');
+  if (s) s.innerHTML = '<i></i> ' + text;
+}blocked.'); }
 }
 
 /* ================= Helpers ================= */
@@ -354,4 +384,55 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
-show();
+/* ================= Login ================= */
+function loginScreen(message) {
+  document.body.classList.add('logged-out');
+  content.innerHTML = `<div class="panel" style="max-width:380px;margin:40px auto">
+    <div class="panel-head"><h2>Log in to FlowCore</h2></div>
+    <form id="auth-form" style="display:grid;gap:12px;padding:16px">
+      <input name="email" type="email" placeholder="Email" autocomplete="email" required>
+      <input name="password" type="password" placeholder="Password (6+ characters)" autocomplete="current-password" minlength="6" required>
+      <button class="btn primary" type="submit" data-mode="login">Log in</button>
+      <button class="btn secondary" type="submit" data-mode="signup">Create account</button>
+      <p id="auth-msg" style="margin:0">${esc(message || '')}</p>
+    </form></div>`;
+}
+
+document.addEventListener('submit', async e => {
+  if (e.target.id !== 'auth-form') return;
+  e.preventDefault();
+  const mode = e.submitter ? e.submitter.dataset.mode : 'login';
+  const email = e.target.elements.email.value.trim();
+  const password = e.target.elements.password.value;
+  const msg = $('#auth-msg');
+  msg.textContent = 'Please wait…';
+  if (mode === 'signup') {
+    const { data, error } = await sb.auth.signUp({ email, password });
+    if (error) { msg.textContent = error.message; return; }
+    msg.textContent = data.session ? '' : 'Account created. Check your email and tap the confirmation link, then log in.';
+  } else {
+    const { error } = await sb.auth.signInWithPassword({ email, password });
+    if (error) msg.textContent = error.message;
+  }
+});
+
+$('#logout').addEventListener('click', async () => { await sb.auth.signOut(); });
+
+async function start(session) {
+  if (!session) {
+    user = null;
+    $('#logout').hidden = true;
+    loginScreen();
+    return;
+  }
+  if (user && user.id === session.user.id) return;
+  user = session.user;
+  document.body.classList.remove('logged-out');
+  $('#logout').hidden = false;
+  db = await load();
+  setStatus('Saved to the cloud');
+  show();
+}
+
+sb.auth.onAuthStateChange((event, session) => { setTimeout(() => start(session), 0); });
+sb.auth.getSession().then(({ data }) => start(data.session));
