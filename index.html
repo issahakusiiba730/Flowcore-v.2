@@ -10,36 +10,41 @@
   <title>FlowCore — Business OS</title>
   <link rel="stylesheet" href="style.css" />
 </head>
-<body>
-  <div class="app-shell">
-    <aside class="sidebar">
+<body class="logged-out">
+  <div class="overlay" id="overlay"></div>
+  <aside class="drawer" id="drawer" aria-label="Menu">
+    <div class="drawer-head">
       <div class="brand"><span class="brand-mark">F</span><span>FlowCore</span></div>
-      <div class="workspace"><small>WORKSPACE</small><strong>My Business</strong></div>
-      <nav id="nav" aria-label="Main">
-        <button class="nav-item active" data-page="dashboard">▦ <span>Dashboard</span></button>
-        <button class="nav-item" data-page="sales">↗ <span>Sales</span></button>
-        <button class="nav-item" data-page="inventory">▤ <span>Inventory</span></button>
-        <button class="nav-item" data-page="customers">♙ <span>Customers</span></button>
-        <button class="nav-item" data-page="expenses">↘ <span>Expenses</span></button>
-        <button class="nav-item" data-page="reports">▥ <span>Reports</span></button>
-      </nav>
-      <div class="sidebar-bottom"><div class="avatar">FC</div><div><strong>Business owner</strong><small>Starter workspace</small></div></div>
-    </aside>
-    <main class="main">
-      <header class="topbar"><div class="mobile-brand"><span class="brand-mark">F</span> FlowCore</div><span class="breadcrumb">Workspace / <strong id="crumb">Dashboard</strong></span><div class="top-actions"><span class="status" id="status"><i></i> Saved on this device</span> <button class="btn secondary" id="logout" hidden>Log out</button></div></header>
-      <section id="content" class="content" aria-live="polite"></section>
-      <footer>FlowCore <span>•</span> Your business, connected.</footer>
-    </main>
-  </div>
+      <button class="icon-btn light" id="menu-close" aria-label="Close menu">×</button>
+    </div>
+    <div class="credit">Produced by Issahaku Siiba Wahidu</div>
+    <nav id="nav" aria-label="Main">
+      <button class="nav-item active" data-page="dashboard">▦ <span>Dashboard</span></button>
+      <button class="nav-item" data-page="sales">↗ <span>Sales</span></button>
+      <button class="nav-item" data-page="inventory">▤ <span>Inventory</span></button>
+      <button class="nav-item" data-page="customers">♙ <span>Customers</span></button>
+      <button class="nav-item" data-page="expenses">↘ <span>Expenses</span></button>
+      <button class="nav-item" data-page="messages">✉ <span>Messages</span></button>
+      <button class="nav-item" data-page="reports">▥ <span>Reports</span></button>
+      <button class="nav-item" data-page="subscription">★ <span>Subscription</span></button>
+    </nav>
+    <div class="drawer-bottom"><button class="btn secondary wide" id="logout">Log out</button></div>
+  </aside>
 
-  <nav class="mobile-nav" aria-label="Mobile">
-    <button class="mn-item active" data-page="dashboard"><b>▦</b><span>Home</span></button>
-    <button class="mn-item" data-page="sales"><b>↗</b><span>Sales</span></button>
-    <button class="mn-item" data-page="inventory"><b>▤</b><span>Stock</span></button>
-    <button class="mn-item" data-page="customers"><b>♙</b><span>Clients</span></button>
-    <button class="mn-item" data-page="expenses"><b>↘</b><span>Costs</span></button>
-    <button class="mn-item" data-page="reports"><b>▥</b><span>Reports</span></button>
-  </nav>
+  <header class="topbar">
+    <button class="menu-btn" id="menu-btn" aria-label="Open menu" aria-expanded="false"><span></span><span></span><span></span></button>
+    <div class="topbar-title"><span class="brand-mark small">F</span> <span id="crumb">Dashboard</span></div>
+    <div class="top-actions">
+      <button class="icon-btn" id="undo" aria-label="Undo" title="Undo" disabled>↶</button>
+      <button class="icon-btn" id="redo" aria-label="Redo" title="Redo" disabled>↷</button>
+      <span class="status" id="status"><i></i> Starting…</span>
+    </div>
+  </header>
+
+  <main class="main">
+    <section id="content" class="content" aria-live="polite"></section>
+    <footer>FlowCore <span>•</span> Produced by Issahaku Siiba Wahidu</footer>
+  </main>
 
   <dialog id="modal">
     <form method="dialog" id="modal-form">
