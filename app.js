@@ -20,7 +20,6 @@ const KEY = 'flowcore_demo_v1';
 const LOW_STOCK = 5;
 const STORE = { sale: 'sales', expense: 'expenses', product: 'inventory', customer: 'customers' };
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const OWNER = 'Issahaku Siiba Wahidu';
 
 const initial = () => ({
   sales: [], expenses: [], customers: [],
@@ -35,33 +34,6 @@ function normalize(raw) {
   return base;
 }
 let db = initial();
-
-/* ================= Undo / redo ================= */
-const undoStack = [];
-const redoStack = [];
-const snap = () => JSON.stringify(db);
-function pushUndo() {
-  undoStack.push(snap());
-  if (undoStack.length > 50) undoStack.shift();
-  redoStack.length = 0;
-}
-function updateUndoButtons() {
-  const u = document.querySelector('#undo'), r = document.querySelector('#redo');
-  if (u) u.disabled = undoStack.length === 0;
-  if (r) r.disabled = redoStack.length === 0;
-}
-function undo() {
-  if (!undoStack.length) return;
-  redoStack.push(snap());
-  db = normalize(JSON.parse(undoStack.pop()));
-  save(); show(); toast('Undone');
-}
-function redo() {
-  if (!redoStack.length) return;
-  undoStack.push(snap());
-  db = normalize(JSON.parse(redoStack.pop()));
-  save(); show(); toast('Redone');
-}
 
 // Cloud load: reads this user's own row.
 async function load() {
@@ -84,11 +56,10 @@ let saving = Promise.resolve();
 function save() {
   if (!sb || !user) return;
   const snapshot = JSON.parse(JSON.stringify(db));
-  setStatus('Saving…');
   saving = saving.then(async () => {
     const { error } = await sb.from('flowcore_data')
       .upsert({ user_id: user.id, data: snapshot, updated_at: new Date().toISOString() });
-    if (error) { setStatus('Not saved'); toast('Could not save to the cloud. Check your connection.'); }
+    if (error) toast('Could not save to the cloud. Check your connection.');
     else setStatus('Saved to the cloud');
   });
 }
@@ -226,20 +197,21 @@ function reportsPage() {
     `<div class="cards">${stat('Revenue', money(rev), 'All recorded sales', '↗')}${stat('Expenses', money(exp), 'All recorded expenses', '↘')}${stat('Net result', money(rev - exp), 'Revenue less expenses', '◈')}${stat('Net margin', rev ? ((rev - exp) / rev * 100).toFixed(1) + '%' : '—', 'Net result ÷ revenue', '％')}</div>
     <div class="panel"><div class="panel-head"><h2>Expense breakdown</h2></div>${breakdown}</div>
     <div class="panel" style="margin-top:16px"><div class="panel-head"><h2>Backup &amp; restore</h2></div>
-      <p class="hint">Your data is saved to your account in the cloud. You can still download a backup file for your own records, and import it to restore.</p>
+      <p class="hint">Your data lives only in this browser. Download a backup regularly, and import it to restore or move to another device.</p>
       <div class="report-actions"><button class="btn primary" data-act="export">⬇ Download backup</button><button class="btn secondary" data-act="import">⬆ Import backup</button><input type="file" id="import-file" accept="application/json,.json" hidden></div>
     </div>
     <div class="report-note"><strong>Note:</strong> These are basic management figures based only on records entered in this demo. They are not audited accounts or tax reports.</div>`;
 }
 
-const PAGES = { dashboard, sales: salesPage, expenses: expensesPage, inventory: inventoryPage, customers: customersPage, messages: messagesPage, reports: reportsPage, subscription: subscriptionPage };
+const PAGES = { dashboard, sales: salesPage, expenses: expensesPage, inventory: inventoryPage, customers: customersPage, reports: reportsPage };
 
 function show() {
   $('#crumb').textContent = page[0].toUpperCase() + page.slice(1);
   document.querySelectorAll('[data-page]').forEach(b => b.classList.toggle('active', b.dataset.page === page));
   (PAGES[page] || dashboard)();
-  updateUndoButtons();
-}/* ================= Forms (add / edit) ================= */
+}
+
+/* ================= Forms (add / edit) ================= */
 function formConfig(type, r = {}) {
   const f = (name, label, t, value, extra = {}) => ({ name, label, type: t, value, ...extra });
   const editing = !!r.id;
@@ -345,66 +317,8 @@ function remove(type, id) {
   const warn = type === 'sale' && rec.productId ? ' Its stock will be restored.' : '';
   if (!confirm(`Delete this ${type}?${warn}`)) return;
   if (type === 'sale' && rec.productId) { const p = prod(rec.productId); if (p) p.qty += rec.qty || 1; }
-  pushUndo();
   db[key] = db[key].filter(r => r.id !== id);
   save(); show(); toast('Deleted');
-}
-
-/* ================= Messages (business to business) ================= */
-let messages = [];
-let profile = { business_name: 'My Business' };
-let msgChannel = null;
-const timeAgo = iso => {
-  const s = Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
-  if (s < 60) return 'just now';
-  if (s < 3600) return Math.floor(s / 60) + ' min ago';
-  if (s < 86400) return Math.floor(s / 3600) + ' h ago';
-  return new Date(iso).toLocaleDateString('en-GH', { day: 'numeric', month: 'short' });
-};
-
-async function loadProfile() {
-  try {
-    const { data } = await sb.from('business_profiles').select('business_name').eq('user_id', user.id).maybeSingle();
-    if (data) profile = data;
-    else await sb.from('business_profiles').upsert({ user_id: user.id, business_name: profile.business_name });
-  } catch (e) { /* messaging tables may not exist yet */ }
-}
-async function loadMessages() {
-  try {
-    const { data, error } = await sb.from('business_messages').select('*').order('created_at', { ascending: false }).limit(60);
-    if (error) throw error;
-    messages = data || [];
-  } catch (e) { messages = null; }
-  if (page === 'messages') messagesPage();
-}
-function listenMessages() {
-  if (msgChannel || !sb) return;
-  try {
-    msgChannel = sb.channel('business-messages')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'business_messages' }, () => loadMessages())
-      .subscribe();
-  } catch (e) { /* live updates are optional */ }
-}
-
-function messagesPage() {
-  const list = messages === null
-    ? '<div class="empty">Messaging is not set up yet. Run the messaging setup in Supabase, then refresh.</div>'
-    : messages.length
-      ? messages.map(m => `<div class="msg${m.sender_id === user.id ? ' mine' : ''}"><b>${esc(m.sender_name)}</b><p>${esc(m.body)}</p><small>${timeAgo(m.created_at)}${m.sender_id === user.id ? ` · <button class="link danger" data-act="delmsg" data-id="${m.id}">Delete</button>` : ''}</small></div>`).join('')
-      : '<div class="empty">No messages yet. Ask other businesses a question, like who has a product in stock.</div>';
-  content.innerHTML = heading('Messages', 'Ask other businesses on FlowCore, for example who has a product in stock.') +
-    `<div class="panel" style="margin-bottom:14px"><div class="panel-head"><h2>Your business name</h2><small>Shown to others in chat</small></div>
-      <form id="name-form" class="msg-box" style="margin:0"><input name="bname" value="${esc(profile.business_name)}" maxlength="60" aria-label="Business name" required><button class="btn secondary" type="submit">Save name</button></form></div>
-    <form id="msg-form" class="msg-box"><input name="body" placeholder="Ask a question, e.g. Who has Calipo in stock?" maxlength="500" autocomplete="off" required><button class="btn primary" type="submit">Send</button></form>
-    <div class="msg-list">${list}</div>`;
-}
-
-function subscriptionPage() {
-  content.innerHTML = heading('Subscription', 'Plans for your business on FlowCore.') +
-    `<div class="panel plan"><div class="panel-head"><h2>FlowCore Starter</h2><small>Current plan</small></div>
-      <div class="price">Free</div>
-      <ul><li>Sales, stock, customers and expenses</li><li>Cloud saving with your private login</li><li>Undo and redo</li><li>Business-to-business messages</li></ul></div>
-    <div class="note-box"><strong>MTN Mobile Money payments are coming.</strong> Taking payments needs a payment provider that supports Ghana mobile money, a registered business account, and a secure server step, so it is not switched on yet. Nothing here will charge you.</div>`;
 }
 
 /* ================= Backup ================= */
@@ -424,29 +338,16 @@ function importBackup(file) {
       const raw = JSON.parse(reader.result);
       if (!raw || typeof raw !== 'object' || !Object.values(STORE).some(k => Array.isArray(raw[k]))) throw new Error('bad');
       if (!confirm('Replace all current data with this backup?')) return;
-      pushUndo(); db = normalize(raw); save(); show(); toast('Backup restored');
+      db = normalize(raw); save(); show(); toast('Backup restored');
     } catch (e) { toast('That file is not a valid FlowCore backup.'); }
   };
   reader.readAsText(file);
 }
 
 /* ================= Events ================= */
-const drawer = $('#drawer'), overlay = $('#overlay'), menuBtn = $('#menu-btn');
-function openMenu() { drawer.classList.add('open'); overlay.classList.add('show'); menuBtn.setAttribute('aria-expanded', 'true'); }
-function closeMenu() { drawer.classList.remove('open'); overlay.classList.remove('show'); menuBtn.setAttribute('aria-expanded', 'false'); }
-menuBtn.addEventListener('click', () => (drawer.classList.contains('open') ? closeMenu() : openMenu()));
-overlay.addEventListener('click', closeMenu);
-$('#menu-close').addEventListener('click', closeMenu);
-$('#undo').addEventListener('click', undo);
-$('#redo').addEventListener('click', redo);
-
-document.addEventListener('click', async e => {
+document.addEventListener('click', e => {
   const nav = e.target.closest('[data-page]');
-  if (nav) {
-    page = nav.dataset.page; query = ''; closeMenu(); show(); window.scrollTo(0, 0);
-    if (page === 'messages') loadMessages();
-    return;
-  }
+  if (nav) { page = nav.dataset.page; query = ''; show(); window.scrollTo(0, 0); return; }
 
   const btn = e.target.closest('[data-act]');
   if (btn) {
@@ -456,11 +357,6 @@ document.addEventListener('click', async e => {
     else if (act === 'del') remove(type, id);
     else if (act === 'export') exportBackup();
     else if (act === 'import') $('#import-file').click();
-    else if (act === 'delmsg') {
-      if (!confirm('Delete this message?')) return;
-      const { error } = await sb.from('business_messages').delete().eq('id', id);
-      if (error) toast('Could not delete the message.'); else loadMessages();
-    }
     return;
   }
   if (e.target.closest('[data-close]')) $('#modal').close();
@@ -487,51 +383,27 @@ $('#modal-fields').addEventListener('input', e => {
 
 $('#modal-form').addEventListener('submit', e => {
   e.preventDefault();
-  pushUndo();
-  const before = undoStack[undoStack.length - 1];
   const err = commit(current.type, current.id, Object.fromEntries(new FormData(e.target)));
-  if (err) { undoStack.pop(); db = normalize(JSON.parse(before)); toast(err); return; }
+  if (err) { toast(err); return; }
   const wasEdit = !!current.id;
   save(); $('#modal').close(); show(); toast(wasEdit ? 'Changes saved' : 'Record added');
-});
-
-// Messages and business name forms.
-document.addEventListener('submit', async e => {
-  if (e.target.id === 'msg-form') {
-    e.preventDefault();
-    const input = e.target.elements.body, body = input.value.trim();
-    if (!body) return;
-    input.value = '';
-    const { error } = await sb.from('business_messages').insert({ sender_id: user.id, sender_name: profile.business_name, body });
-    if (error) { toast('Could not send. Messaging may not be set up yet.'); input.value = body; }
-    else loadMessages();
-  } else if (e.target.id === 'name-form') {
-    e.preventDefault();
-    const name = e.target.elements.bname.value.trim();
-    if (!name) return;
-    const { error } = await sb.from('business_profiles').upsert({ user_id: user.id, business_name: name, updated_at: new Date().toISOString() });
-    if (error) toast('Could not save the name.');
-    else { profile.business_name = name; toast('Business name saved'); }
-  }
 });
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
+
 /* ================= Login ================= */
 function loginScreen(message) {
-  document.body.classList.add('logged-out');
-  closeMenu();
   content.innerHTML = `<div class="panel" style="max-width:380px;margin:40px auto">
     <div class="panel-head"><h2>Log in to FlowCore</h2></div>
-    <form id="auth-form" style="display:grid;gap:12px;padding:4px 0 0">
-      <input name="email" type="email" placeholder="Email" autocomplete="email" required style="padding:11px;border:1px solid #dfe5ed;border-radius:10px;font-size:14px">
-      <input name="password" type="password" placeholder="Password (6+ characters)" autocomplete="current-password" minlength="6" required style="padding:11px;border:1px solid #dfe5ed;border-radius:10px;font-size:14px">
+    <form id="auth-form" style="display:grid;gap:12px;padding:16px">
+      <input name="email" type="email" placeholder="Email" autocomplete="email" required>
+      <input name="password" type="password" placeholder="Password (6+ characters)" autocomplete="current-password" minlength="6" required>
       <button class="btn primary" type="submit" data-mode="login">Log in</button>
       <button class="btn secondary" type="submit" data-mode="signup">Create account</button>
-      <p id="auth-msg" style="margin:0;font-size:13px">${esc(message || '')}</p>
-    </form>
-    <p style="margin:14px 0 0;font-size:11px;color:var(--muted);text-align:center">Produced by ${OWNER}</p></div>`;
+      <p id="auth-msg" style="margin:0">${esc(message || '')}</p>
+    </form></div>`;
 }
 
 document.addEventListener('submit', async e => {
@@ -557,24 +429,22 @@ document.addEventListener('submit', async e => {
   }
 });
 
-$('#logout').addEventListener('click', async () => { closeMenu(); if (sb) await sb.auth.signOut(); });
+const logoutBtn = $('#logout');
+if (logoutBtn) logoutBtn.addEventListener('click', async () => { if (sb) await sb.auth.signOut(); });
 
 async function start(session) {
   if (!session) {
     user = null;
-    undoStack.length = 0; redoStack.length = 0;
-    setStatus('Logged out');
+    if (logoutBtn) logoutBtn.hidden = true;
     loginScreen();
     return;
   }
   if (user && user.id === session.user.id) return;
   user = session.user;
-  document.body.classList.remove('logged-out');
+  if (logoutBtn) logoutBtn.hidden = false;
   db = await load();
-  undoStack.length = 0; redoStack.length = 0;
   setStatus('Saved to the cloud');
   show();
-  loadProfile().then(() => { loadMessages(); listenMessages(); });
 }
 
 if (!sb) {
