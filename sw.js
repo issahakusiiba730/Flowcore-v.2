@@ -1,5 +1,5 @@
 'use strict';
-const CACHE = 'flowcore-v3';
+const CACHE = 'flowcore-v4';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'icon.svg', 'manifest.webmanifest'];
 
 self.addEventListener('install', e => {
@@ -12,5 +12,10 @@ self.addEventListener('activate', e => {
 });
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
-  e.respondWith(caches.match(e.request).then(hit => hit || fetch(e.request)));
+  // Network first, so updates always show; cache only as an offline fallback.
+  e.respondWith(fetch(e.request).then(r => {
+    const copy = r.clone();
+    caches.open(CACHE).then(c => c.put(e.request, copy)).catch(() => {});
+    return r;
+  }).catch(() => caches.match(e.request)));
 });
