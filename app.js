@@ -394,7 +394,8 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
 }
 
 /* ================= Login ================= */
-function loginScreen(message) {body.logged-out .sidebar,body.logged-out .mobile-nav{display:none!important}body.logged-out .breadcrumb{visibility:hidden}
+function loginScreen(message) 
+{body.logged-out .sidebar,body.logged-out .mobile-nav{display:none!important}body.logged-out .breadcrumb{visibility:hidden}
   content.innerHTML = `<div class="panel" style="max-width:380px;margin:40px auto">
     <div class="panel-head"><h2>Log in to FlowCore</h2></div>
     <form id="auth-form" style="display:grid;gap:12px;padding:16px">
