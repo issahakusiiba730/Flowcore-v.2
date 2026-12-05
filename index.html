@@ -2,44 +2,39 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#101a2b" />
-  <meta name="description" content="FlowCore: a simple business dashboard for sales, stock, customers and expenses." />
+  <meta name="description" content="FlowCore: a business app for sales, stock, customers and a marketplace to find what is available." />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <title>FlowCore — Business OS</title>
   <link rel="stylesheet" href="style.css" />
 </head>
-<body>
+<body class="logged-out">
   <div class="app-shell">
     <aside class="sidebar">
       <div class="brand"><span class="brand-mark">F</span><span>FlowCore</span></div>
-      <div class="workspace"><small>WORKSPACE</small><strong>My Business</strong></div>
-      <nav id="nav" aria-label="Main">
-        <button class="nav-item active" data-page="dashboard">▦ <span>Dashboard</span></button>
-        <button class="nav-item" data-page="sales">↗ <span>Sales</span></button>
-        <button class="nav-item" data-page="inventory">▤ <span>Inventory</span></button>
-        <button class="nav-item" data-page="customers">♙ <span>Customers</span></button>
-        <button class="nav-item" data-page="expenses">↘ <span>Expenses</span></button>
-        <button class="nav-item" data-page="reports">▥ <span>Reports</span></button>
-      </nav>
-      <div class="sidebar-bottom"><div class="avatar">FC</div><div><strong>Business owner</strong><small>Starter workspace</small></div></div>
+      <div class="workspace"><small>PRODUCED BY</small><strong>Issahaku Siiba Wahidu</strong></div>
+      <nav id="nav" aria-label="Main"></nav>
+      <div class="sidebar-bottom"><button class="btn secondary wide" id="logout-side">Log out</button></div>
     </aside>
     <main class="main">
-      <header class="topbar"><div class="mobile-brand"><span class="brand-mark">F</span> FlowCore</div><span class="breadcrumb">Workspace / <strong id="crumb">Dashboard</strong></span><div class="top-actions"><span class="status" id="status"><i></i> Saved on this device</span> <button class="btn secondary" id="logout" hidden>Log out</button></div></header>
+      <header class="topbar">
+        <div class="mobile-brand"><span class="brand-mark">F</span> FlowCore</div>
+        <span class="breadcrumb">Workspace / <strong id="crumb">Home</strong></span>
+        <div class="top-actions">
+          <button class="icon-btn" id="undo" aria-label="Undo" title="Undo" disabled>↶</button>
+          <button class="icon-btn" id="redo" aria-label="Redo" title="Redo" disabled>↷</button>
+          <span class="status" id="status"><i></i> Starting…</span>
+          <button class="btn secondary small" id="logout" hidden>Log out</button>
+        </div>
+      </header>
       <section id="content" class="content" aria-live="polite"></section>
-      <footer>FlowCore <span>•</span> Your business, connected.</footer>
+      <footer>FlowCore <span>•</span> Produced by Issahaku Siiba Wahidu</footer>
     </main>
   </div>
 
-  <nav class="mobile-nav" aria-label="Mobile">
-    <button class="mn-item active" data-page="dashboard"><b>▦</b><span>Home</span></button>
-    <button class="mn-item" data-page="sales"><b>↗</b><span>Sales</span></button>
-    <button class="mn-item" data-page="inventory"><b>▤</b><span>Stock</span></button>
-    <button class="mn-item" data-page="customers"><b>♙</b><span>Clients</span></button>
-    <button class="mn-item" data-page="expenses"><b>↘</b><span>Costs</span></button>
-    <button class="mn-item" data-page="reports"><b>▥</b><span>Reports</span></button>
-  </nav>
+  <nav class="mobile-nav" id="mobile-nav" aria-label="Mobile"></nav>
 
   <dialog id="modal">
     <form method="dialog" id="modal-form">
