@@ -3,11 +3,11 @@
 /* ================= Cloud connection ================= */
 // Paste your own project URL and publishable key between the quotes.
 const SUPABASE_URL = 'https://pzgbwpubcgjeizrzbeae.supabase.co';
-const SUPABASE_KEY = '
-sb_publishable_cXoVwZhAeMncubYskuuerQ_nyCUrxDE';
+const SUPABASE_KEY = 'sb_publishable_cXoVwZhAeMncubYskuuerQ_nyCUrxDE';
 
 let sb = null;
 let user = null;
+let role = 'business';
 let bootError = '';
 try {
   sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -20,10 +20,36 @@ const KEY = 'flowcore_demo_v1';
 const LOW_STOCK = 5;
 const STORE = { sale: 'sales', expense: 'expenses', product: 'inventory', customer: 'customers' };
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const OWNER = 'Issahaku Siiba Wahidu';
+
+// Which pages each kind of account can open.
+const PAGES_FOR = {
+  business: [
+    { id: 'dashboard', label: 'Home', icon: '▦' },
+    { id: 'sales', label: 'Sales', icon: '↗' },
+    { id: 'inventory', label: 'Stock', icon: '▤' },
+    { id: 'market', label: 'Market', icon: '⌂' },
+    { id: 'inbox', label: 'Inbox', icon: '✉' },
+    { id: 'more', label: 'More', icon: '⋯' }
+  ],
+  customer: [
+    { id: 'market', label: 'Market', icon: '⌂' },
+    { id: 'inbox', label: 'Sent', icon: '✉' },
+    { id: 'plan', label: 'About', icon: 'ⓘ' }
+  ]
+};
+// Pages reached from the More tab (business only).
+const MORE_PAGES = [
+  { id: 'customers', label: 'Customers', icon: '♙' },
+  { id: 'expenses', label: 'Expenses', icon: '↘' },
+  { id: 'reports', label: 'Reports', icon: '▥' },
+  { id: 'plan', label: 'Subscription', icon: '★' }
+];
+PAGES_FOR.business.push(...MORE_PAGES.map(p => ({ ...p, hidden: true })));
 
 const initial = () => ({
   sales: [], expenses: [], customers: [],
-  inventory: [{ id: 1, name: 'Sample product', sku: 'SKU-001', qty: 12, price: 45 }]
+  inventory: [{ id: 1, name: 'Sample product', sku: 'SKU-001', qty: 12, price: 45, photo: '' }]
 });
 
 // Safe load: corrupted or missing data never crashes the app.
@@ -35,13 +61,39 @@ function normalize(raw) {
 }
 let db = initial();
 
+/* ================= Undo / redo ================= */
+const undoStack = [];
+const redoStack = [];
+const snap = () => JSON.stringify(db);
+function pushUndo() {
+  undoStack.push(snap());
+  if (undoStack.length > 50) undoStack.shift();
+  redoStack.length = 0;
+}
+function updateUndoButtons() {
+  const u = document.querySelector('#undo'), r = document.querySelector('#redo');
+  if (u) u.disabled = undoStack.length === 0;
+  if (r) r.disabled = redoStack.length === 0;
+}
+function undo() {
+  if (!undoStack.length) return;
+  redoStack.push(snap());
+  db = normalize(JSON.parse(undoStack.pop()));
+  save(); syncListings(); show(); toast('Undone');
+}
+function redo() {
+  if (!redoStack.length) return;
+  undoStack.push(snap());
+  db = normalize(JSON.parse(redoStack.pop()));
+  save(); syncListings(); show(); toast('Redone');
+}
+
 // Cloud load: reads this user's own row.
 async function load() {
   try {
     const { data, error } = await sb.from('flowcore_data').select('data').eq('user_id', user.id).maybeSingle();
     if (error) throw error;
     if (data) return normalize(data.data);
-    // First login: bring over any data saved earlier on this phone.
     let local = null;
     try { local = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { local = null; }
     return normalize(local);
@@ -54,12 +106,13 @@ async function load() {
 // Cloud save: writes this user's own row, one write at a time.
 let saving = Promise.resolve();
 function save() {
-  if (!sb || !user) return;
+  if (!sb || !user || role !== 'business') return;
   const snapshot = JSON.parse(JSON.stringify(db));
+  setStatus('Saving…');
   saving = saving.then(async () => {
     const { error } = await sb.from('flowcore_data')
       .upsert({ user_id: user.id, data: snapshot, updated_at: new Date().toISOString() });
-    if (error) toast('Could not save to the cloud. Check your connection.');
+    if (error) { setStatus('Not saved'); toast('Could not save to the cloud. Check your connection.'); }
     else setStatus('Saved to the cloud');
   });
 }
@@ -173,10 +226,10 @@ function expensesPage() {
 function inventoryPage() {
   const value = db.inventory.reduce((a, p) => a + (Number(p.qty) || 0) * (Number(p.price) || 0), 0);
   const rows = db.inventory.filter(p => matches(p.name, p.sku))
-    .map(p => `<tr><td><strong>${esc(p.name)}</strong></td><td>${esc(p.sku || '—')}</td><td>${esc(p.qty)}</td><td>${money(p.price)}</td><td><span class="tag" style="${p.qty < LOW_STOCK ? 'background:#fff1ed;color:#d25a43' : ''}">${p.qty < LOW_STOCK ? 'Low stock' : 'In stock'}</span></td>${actions('product', p.id)}</tr>`);
+    .map(p => `<tr><td>${p.photo ? `<img class="thumb" src="${esc(p.photo)}" alt="">` : ''}</td><td><strong>${esc(p.name)}</strong></td><td>${esc(p.sku || '—')}</td><td>${esc(p.qty)}</td><td>${money(p.price)}</td><td><span class="tag" style="${p.qty < LOW_STOCK ? 'background:#fff1ed;color:#d25a43' : ''}">${p.qty < LOW_STOCK ? 'Low stock' : 'In stock'}</span></td>${actions('product', p.id)}</tr>`);
   content.innerHTML = heading('Inventory', 'Keep track of products and stock.', 'product') +
     `<div class="cards">${stat('Products', db.inventory.length, 'Items in catalogue', '▤')}${stat('Units in stock', units(), 'Across all products', '▦')}${stat('Stock value', money(value), 'Based on selling price', '◈')}</div>` +
-    table(['Product', 'SKU', 'Quantity', 'Unit price', 'Status', ''], rows);
+    table(['Photo', 'Product', 'SKU', 'Quantity', 'Unit price', 'Status', ''], rows);
 }
 
 function customersPage() {
@@ -197,21 +250,22 @@ function reportsPage() {
     `<div class="cards">${stat('Revenue', money(rev), 'All recorded sales', '↗')}${stat('Expenses', money(exp), 'All recorded expenses', '↘')}${stat('Net result', money(rev - exp), 'Revenue less expenses', '◈')}${stat('Net margin', rev ? ((rev - exp) / rev * 100).toFixed(1) + '%' : '—', 'Net result ÷ revenue', '％')}</div>
     <div class="panel"><div class="panel-head"><h2>Expense breakdown</h2></div>${breakdown}</div>
     <div class="panel" style="margin-top:16px"><div class="panel-head"><h2>Backup &amp; restore</h2></div>
-      <p class="hint">Your data lives only in this browser. Download a backup regularly, and import it to restore or move to another device.</p>
+      <p class="hint">Your data is saved to your account in the cloud. You can still download a backup file for your own records, and import it to restore.</p>
       <div class="report-actions"><button class="btn primary" data-act="export">⬇ Download backup</button><button class="btn secondary" data-act="import">⬆ Import backup</button><input type="file" id="import-file" accept="application/json,.json" hidden></div>
     </div>
     <div class="report-note"><strong>Note:</strong> These are basic management figures based only on records entered in this demo. They are not audited accounts or tax reports.</div>`;
 }
 
-const PAGES = { dashboard, sales: salesPage, expenses: expensesPage, inventory: inventoryPage, customers: customersPage, reports: reportsPage };
+const PAGES = { dashboard, sales: salesPage, expenses: expensesPage, inventory: inventoryPage, customers: customersPage, market: marketPage, inbox: inboxPage, reports: reportsPage, plan: planPage };
 
 function show() {
-  $('#crumb').textContent = page[0].toUpperCase() + page.slice(1);
-  document.querySelectorAll('[data-page]').forEach(b => b.classList.toggle('active', b.dataset.page === page));
+  if (!(PAGES_FOR[role] || []).some(p => p.id === page)) page = role === 'customer' ? 'market' : 'dashboard';
+  const label = (PAGES_FOR[role].find(p => p.id === page) || {}).label || 'Home';
+  $('#crumb').textContent = label;
+  buildNav();
   (PAGES[page] || dashboard)();
-}
-
-/* ================= Forms (add / edit) ================= */
+  updateUndoButtons();
+ /* ================= Forms (add / edit) ================= */
 function formConfig(type, r = {}) {
   const f = (name, label, t, value, extra = {}) => ({ name, label, type: t, value, ...extra });
   const editing = !!r.id;
@@ -243,7 +297,8 @@ function formConfig(type, r = {}) {
         f('name', 'Product name', 'text', r.name || '', { required: true }),
         f('sku', 'SKU / code', 'text', r.sku || ''),
         f('qty', 'Quantity', 'number', r.qty ?? 0, { step: '1' }),
-        f('price', 'Unit price (GHS)', 'number', r.price ?? 0)
+        f('price', 'Unit price (GHS)', 'number', r.price ?? 0),
+        f('photoFile', 'Photo of the stock (optional)', 'file', '')
       ]
     },
     customer: {
@@ -263,6 +318,7 @@ function fieldHtml(f) {
   }
   const num = f.type === 'number' ? ` step="${f.step || '0.01'}" min="${f.min ?? 0}"` : '';
   const list = f.list ? ` list="${f.list}"` : '';
+  if (f.type === 'file') return `<label class="field"><span>${f.label}</span><input name="${f.name}" type="file" accept="image/*"></label>`;
   return `<label class="field"><span>${f.label}</span><input name="${f.name}" type="${f.type}" value="${esc(f.value)}"${f.required ? ' required' : ''}${num}${list}></label>`;
 }
 
@@ -302,7 +358,7 @@ function commit(type, id, d) {
     if (!(amount > 0)) return 'Enter an amount greater than 0.';
     rec = { date: d.date || today(), category: text('category') || 'General', description: text('description'), amount };
   } else if (type === 'product') {
-    rec = { name: text('name'), sku: text('sku'), qty: Math.max(0, Math.floor(Number(d.qty) || 0)), price: Math.max(0, Number(d.price) || 0) };
+    rec = { name: text('name'), sku: text('sku'), qty: Math.max(0, Math.floor(Number(d.qty) || 0)), price: Math.max(0, Number(d.price) || 0), photo: old ? old.photo || '' : '' };
   } else {
     rec = { name: text('name'), phone: text('phone'), email: text('email'), date: old ? old.date : today() };
   }
@@ -317,8 +373,164 @@ function remove(type, id) {
   const warn = type === 'sale' && rec.productId ? ' Its stock will be restored.' : '';
   if (!confirm(`Delete this ${type}?${warn}`)) return;
   if (type === 'sale' && rec.productId) { const p = prod(rec.productId); if (p) p.qty += rec.qty || 1; }
+  pushUndo();
   db[key] = db[key].filter(r => r.id !== id);
   save(); show(); toast('Deleted');
+}
+
+/* ================= Marketplace ================= */
+let profile = { business_name: 'My Business', phone: '', display_name: '', role: 'business' };
+let listings = [];
+let enquiries = [];
+let marketQuery = '';
+
+async function loadProfile() {
+  try {
+    const { data } = await sb.from('business_profiles').select('*').eq('user_id', user.id).maybeSingle();
+    if (data) { profile = { ...profile, ...data }; role = data.role === 'customer' ? 'customer' : 'business'; return; }
+    // First login: use the account type chosen at sign-up.
+    const meta = (user.user_metadata || {});
+    role = meta.role === 'customer' ? 'customer' : 'business';
+    const name = String(meta.name || '').trim();
+    profile = { ...profile, role, business_name: role === 'business' ? (name || 'My Business') : 'Customer', display_name: role === 'customer' ? name : '', phone: String(meta.phone || '') };
+    await sb.from('business_profiles').upsert({ user_id: user.id, role, business_name: profile.business_name, display_name: profile.display_name, phone: profile.phone });
+  } catch (e) { /* tables may not exist yet */ }
+}
+
+async function loadListings() {
+  try {
+    const { data, error } = await sb.from('listings').select('*').order('created_at', { ascending: false }).limit(200);
+    if (error) throw error;
+    listings = data || [];
+  } catch (e) { listings = null; }
+  if (page === 'market') marketPage();
+}
+async function loadEnquiries() {
+  try {
+    const { data, error } = await sb.from('enquiries').select('*').order('created_at', { ascending: false }).limit(100);
+    if (error) throw error;
+    enquiries = data || [];
+  } catch (e) { enquiries = null; }
+  buildNav();
+  if (page === 'inbox') inboxPage();
+}
+
+// Keeps the public listings in step with this business's own stock records.
+async function syncListings() {
+  if (!sb || !user || role !== 'business') return;
+  try {
+    const { data: existing } = await sb.from('listings').select('id,name').eq('owner_id', user.id);
+    const have = new Map((existing || []).map(r => [r.id, r]));
+    const rows = db.inventory.map(p => ({
+      id: p.listingId || undefined, owner_id: user.id, business_name: profile.business_name, phone: profile.phone || '',
+      name: p.name, price: Number(p.price) || 0, qty: Number(p.qty) || 0, photo_url: p.photo || ''
+    }));
+    // Update or insert one by one so each product keeps its own listing id.
+    for (let i = 0; i < db.inventory.length; i++) {
+      const p = db.inventory[i], row = rows[i];
+      if (p.listingId && have.has(p.listingId)) {
+        have.delete(p.listingId);
+        await sb.from('listings').update({ business_name: row.business_name, phone: row.phone, name: row.name, price: row.price, qty: row.qty, photo_url: row.photo_url }).eq('id', p.listingId);
+      } else {
+        delete row.id;
+        const { data } = await sb.from('listings').insert(row).select('id').single();
+        if (data) p.listingId = data.id;
+      }
+    }
+    // Remove listings for products that were deleted.
+    for (const id of have.keys()) await sb.from('listings').delete().eq('id', id);
+    save();
+  } catch (e) { /* marketplace tables may not exist yet */ }
+}
+
+async function uploadPhoto(file) {
+  if (!file || !file.size) return '';
+  if (file.size > 3 * 1024 * 1024) { toast('That photo is over 3 MB. Choose a smaller one.'); return ''; }
+  const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 5) || 'jpg';
+  const path = `${user.id}/${Date.now()}.${ext}`;
+  const { error } = await sb.storage.from('stock-photos').upload(path, file, { contentType: file.type || 'image/jpeg' });
+  if (error) { toast('Could not upload the photo.'); return ''; }
+  return sb.storage.from('stock-photos').getPublicUrl(path).data.publicUrl;
+}
+
+const timeAgo = iso => {
+  const s = Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+  if (s < 60) return 'just now';
+  if (s < 3600) return Math.floor(s / 60) + ' min ago';
+  if (s < 86400) return Math.floor(s / 3600) + ' h ago';
+  return new Date(iso).toLocaleDateString('en-GH', { day: 'numeric', month: 'short' });
+};
+const telHref = p => 'tel:' + String(p || '').replace(/[^0-9+]/g, '');
+
+function marketPage() {
+  if (listings === null) {
+    content.innerHTML = heading('Market', 'Find stock from businesses on FlowCore.') + '<div class="empty">The marketplace is not set up yet. Run the marketplace setup in Supabase, then refresh.</div>';
+    return;
+  }
+  const q = marketQuery.toLowerCase();
+  const shown = listings.filter(l => !q || (l.name + ' ' + l.business_name).toLowerCase().includes(q));
+  const cards = shown.map(l => {
+    const mine = l.owner_id === user.id;
+    const out = Number(l.qty) <= 0;
+    return `<div class="shop-card"><div class="shop-photo">${l.photo_url ? `<img src="${esc(l.photo_url)}" alt="${esc(l.name)}" loading="lazy">` : '▤'}</div>
+      <div class="shop-body"><h3>${esc(l.name)}</h3><div class="shop-price">${money(l.price)}</div>
+      <span class="stock-tag${out ? ' out' : ''}">${out ? 'Out of stock' : `${esc(l.qty)} available`}</span>
+      <div class="shop-biz">${esc(l.business_name)}</div>
+      ${mine ? '<div class="shop-biz">Your listing</div>' : `<div class="shop-actions">${l.phone ? `<a class="btn secondary" href="${esc(telHref(l.phone))}">Call</a>` : ''}<button class="btn primary" data-act="ask" data-id="${l.id}">Ask</button></div>`}
+      </div></div>`;
+  }).join('');
+  content.innerHTML = heading('Market', 'Browse stock and prices from businesses. Tap Ask to check availability, or Call to speak to the owner.') +
+    `<div class="search-row"><input class="search" id="market-search" type="search" placeholder="Search products or businesses…" value="${esc(marketQuery)}" aria-label="Search the market"></div>` +
+    (shown.length ? `<div class="shop-grid">${cards}</div>` : '<div class="empty">Nothing listed yet. Businesses add stock under Stock, and it appears here.</div>');
+}
+
+function inboxPage() {
+  const isBiz = role === 'business';
+  if (enquiries === null) {
+    content.innerHTML = heading(isBiz ? 'Inbox' : 'Sent', 'Questions about stock and prices.') + '<div class="empty">Enquiries are not set up yet. Run the marketplace setup in Supabase, then refresh.</div>';
+    return;
+  }
+  const list = enquiries.filter(e => (isBiz ? e.to_id === user.id : e.from_id === user.id));
+  const rows = list.map(e => `<div class="enq"><b>${isBiz ? esc(e.from_name) : 'To a business'}</b>
+    ${e.listing_name ? `<div class="about">About: ${esc(e.listing_name)}</div>` : ''}<p>${esc(e.body)}</p>
+    <small>${timeAgo(e.created_at)} · <button class="link danger" data-act="delenq" data-id="${e.id}">Delete</button></small></div>`).join('');
+  content.innerHTML = heading(isBiz ? 'Inbox' : 'Sent', isBiz ? 'Questions from customers and other businesses about your stock and prices.' : 'Questions you have sent to businesses.') +
+    (rows || `<div class="empty">${isBiz ? 'No questions yet. They appear here when someone taps Ask on your stock.' : 'You have not asked about anything yet. Open Market and tap Ask on a product.'}</div>`);
+}
+
+function planPage() {
+  const about = role === 'customer'
+    ? '<ul><li>Browse stock and prices from businesses</li><li>Tap Ask to check availability</li><li>Tap Call to speak to the owner</li></ul>'
+    : '<ul><li>Sales, stock, customers, expenses and reports</li><li>Photos of your stock shown in the Market</li><li>Questions from customers in your Inbox</li><li>Cloud saving with your private login, plus undo and redo</li></ul>';
+  content.innerHTML = heading(role === 'customer' ? 'About' : 'Subscription', role === 'customer' ? 'About FlowCore.' : 'Plans for your business on FlowCore.') +
+    `<div class="panel plan"><div class="panel-head"><h2>FlowCore ${role === 'customer' ? 'for customers' : 'Starter'}</h2><small>Current plan</small></div>
+      <div class="price">Free</div>${about}</div>` +
+    (role === 'business' ? '<div class="note-box"><strong>MTN Mobile Money payments are coming.</strong> Taking payments needs a payment provider that supports Ghana mobile money, a registered business account, and a secure server step, so it is not switched on yet. Nothing here will charge you.</div>' : '') +
+    `<div class="panel" style="margin-top:16px;max-width:520px"><div class="panel-head"><h2>Your details</h2><small>Shown to others</small></div>
+      <form id="profile-form" style="display:grid;gap:10px">
+        <input class="auth-input" name="pname" value="${esc(role === 'business' ? profile.business_name : profile.display_name)}" maxlength="60" placeholder="${role === 'business' ? 'Business name' : 'Your name'}" required>
+        <input class="auth-input" name="pphone" value="${esc(profile.phone || '')}" maxlength="20" placeholder="Phone number, e.g. 0244000000" inputmode="tel">
+        <button class="btn primary" type="submit">Save details</button></form></div>
+    <p style="margin:18px 0 0;font-size:11px;color:var(--muted)">Produced by ${OWNER}</p>`;
+}
+
+function morePage() {
+  content.innerHTML = heading('More', 'Everything else in your business.') +
+    `<div class="cards" style="grid-template-columns:repeat(2,1fr)">${MORE_PAGES.map(p => `<button class="stat-card" data-page="${p.id}" style="text-align:left;cursor:pointer"><span class="stat-icon">${p.icon}</span><div class="stat-value" style="font-size:17px">${p.label}</div></button>`).join('')}</div>
+    <div class="panel" style="margin-top:6px"><button class="btn secondary wide" id="logout-more">Log out</button></div>`;
+}
+PAGES.more = morePage;
+
+/* ================= Navigation ================= */
+function buildNav() {
+  const tabs = PAGES_FOR[role].filter(p => !p.hidden);
+  const unread = role === 'business' && Array.isArray(enquiries) ? enquiries.filter(e => e.to_id === user.id).length : 0;
+  const active = id => (page === id || (id === 'more' && MORE_PAGES.some(m => m.id === page)));
+  const badge = p => (p.id === 'inbox' && unread ? `<span class="badge">${unread}</span>` : '');
+  $('#nav').innerHTML = PAGES_FOR[role].filter(p => p.id !== 'more').map(p => `<button class="nav-item${page === p.id ? ' active' : ''}" data-page="${p.id}">${p.icon} <span>${p.label}</span>${badge(p)}</button>`).join('');
+  const mn = $('#mobile-nav');
+  mn.style.setProperty('--tabs', tabs.length);
+  mn.innerHTML = tabs.map(p => `<button class="mn-item${active(p.id) ? ' active' : ''}" data-page="${p.id}"><b>${p.icon}</b><span>${p.label}${p.id === 'inbox' && unread ? `<i class="mn-badge">${unread}</i>` : ''}</span></button>`).join('');
 }
 
 /* ================= Backup ================= */
@@ -338,14 +550,22 @@ function importBackup(file) {
       const raw = JSON.parse(reader.result);
       if (!raw || typeof raw !== 'object' || !Object.values(STORE).some(k => Array.isArray(raw[k]))) throw new Error('bad');
       if (!confirm('Replace all current data with this backup?')) return;
-      db = normalize(raw); save(); show(); toast('Backup restored');
+      pushUndo(); db = normalize(raw); save(); show(); toast('Backup restored');
     } catch (e) { toast('That file is not a valid FlowCore backup.'); }
   };
   reader.readAsText(file);
+} 
 }
-
 /* ================= Events ================= */
-document.addEventListener('click', e => {
+$('#undo').addEventListener('click', undo);
+$('#redo').addEventListener('click', redo);
+
+function signOut() { if (sb) sb.auth.signOut(); }
+$('#logout').addEventListener('click', signOut);
+$('#logout-side').addEventListener('click', signOut);
+
+document.addEventListener('click', async e => {
+  if (e.target.closest('#logout-more')) { signOut(); return; }
   const nav = e.target.closest('[data-page]');
   if (nav) { page = nav.dataset.page; query = ''; show(); window.scrollTo(0, 0); return; }
 
@@ -357,12 +577,24 @@ document.addEventListener('click', e => {
     else if (act === 'del') remove(type, id);
     else if (act === 'export') exportBackup();
     else if (act === 'import') $('#import-file').click();
+    else if (act === 'ask') openAsk(id);
+    else if (act === 'delenq') {
+      if (!confirm('Delete this message?')) return;
+      const { error } = await sb.from('enquiries').delete().eq('id', id);
+      if (error) toast('Could not delete it.'); else loadEnquiries();
+    }
     return;
   }
   if (e.target.closest('[data-close]')) $('#modal').close();
 });
 
 content.addEventListener('input', e => {
+  if (e.target.id === 'market-search') {
+    const pos = e.target.selectionStart;
+    marketQuery = e.target.value; marketPage();
+    const box = $('#market-search'); box.focus(); box.setSelectionRange(pos, pos);
+    return;
+  }
   if (e.target.id !== 'search') return;
   const pos = e.target.selectionStart;
   query = e.target.value;
@@ -381,44 +613,108 @@ $('#modal-fields').addEventListener('input', e => {
   if (p) form.elements.amount.value = (p.price * Math.max(1, Number(form.elements.qty.value) || 1)).toFixed(2);
 });
 
-$('#modal-form').addEventListener('submit', e => {
+// Ask a business about one product.
+let asking = null;
+function openAsk(listingId) {
+  const l = (listings || []).find(x => x.id === listingId);
+  if (!l) return;
+  asking = l;
+  current = { type: 'ask', id: null };
+  $('#modal-title').textContent = 'Ask about ' + l.name;
+  $('#modal-fields').innerHTML = `<label class="field"><span>Your question to ${esc(l.business_name)}</span><input name="body" value="Is this still available, and is the price ${esc(money(l.price))} firm?" maxlength="300" required></label>`;
+  $('#modal').showModal();
+}
+
+$('#modal-form').addEventListener('submit', async e => {
   e.preventDefault();
-  const err = commit(current.type, current.id, Object.fromEntries(new FormData(e.target)));
-  if (err) { toast(err); return; }
+  const data = Object.fromEntries(new FormData(e.target));
+
+  if (current.type === 'ask') {
+    const body = String(data.body || '').trim();
+    if (!body || !asking) return;
+    const from_name = role === 'business' ? profile.business_name : (profile.display_name || 'A customer');
+    const { error } = await sb.from('enquiries').insert({ from_id: user.id, from_name, to_id: asking.owner_id, listing_id: asking.id, listing_name: asking.name, body });
+    $('#modal').close();
+    if (error) toast('Could not send your question.'); else { toast('Question sent'); loadEnquiries(); }
+    return;
+  }
+
+  pushUndo();
+  const before = undoStack[undoStack.length - 1];
+  const err = commit(current.type, current.id, data);
+  if (err) { undoStack.pop(); db = normalize(JSON.parse(before)); toast(err); return; }
+
+  // Product photo: upload, then attach to the product just saved.
+  if (current.type === 'product') {
+    const file = e.target.elements.photoFile && e.target.elements.photoFile.files[0];
+    if (file) {
+      toast('Uploading photo…');
+      const url = await uploadPhoto(file);
+      if (url) {
+        const list = db.inventory;
+        const target = current.id ? list.find(r => r.id === current.id) : list[list.length - 1];
+        if (target) target.photo = url;
+      }
+    }
+  }
   const wasEdit = !!current.id;
   save(); $('#modal').close(); show(); toast(wasEdit ? 'Changes saved' : 'Record added');
+  if (current.type === 'product' || current.type === 'sale') syncListings();
+});
+
+document.addEventListener('submit', async e => {
+  if (e.target.id !== 'profile-form') return;
+  e.preventDefault();
+  const name = e.target.elements.pname.value.trim(), phone = e.target.elements.pphone.value.trim();
+  if (!name) return;
+  const row = { user_id: user.id, role, phone, updated_at: new Date().toISOString() };
+  if (role === 'business') row.business_name = name; else { row.display_name = name; row.business_name = 'Customer'; }
+  const { error } = await sb.from('business_profiles').upsert(row);
+  if (error) { toast('Could not save your details.'); return; }
+  profile = { ...profile, ...row };
+  toast('Details saved');
+  if (role === 'business') syncListings();
 });
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
-/* ================= Login ================= */
-function loginScreen(message) 
-{body.logged-out .sidebar,body.logged-out .mobile-nav{display:none!important}body.logged-out .breadcrumb{visibility:hidden}
-  content.innerHTML = `<div class="panel" style="max-width:380px;margin:40px auto">
-    <div class="panel-head"><h2>Log in to FlowCore</h2></div>
-    <form id="auth-form" style="display:grid;gap:12px;padding:16px">
-      <input name="email" type="email" placeholder="Email" autocomplete="email" required>
-      <input name="password" type="password" placeholder="Password (6+ characters)" autocomplete="current-password" minlength="6" required>
-      <button class="btn primary" type="submit" data-mode="login">Log in</button>
-      <button class="btn secondary" type="submit" data-mode="signup">Create account</button>
-      <p id="auth-msg" style="margin:0">${esc(message || '')}</p>
-    </form></div>`;
+/* ================= Login and sign-up ================= */
+let signupMode = false;
+function loginScreen(message) {
+  document.body.classList.add('logged-out');
+  content.innerHTML = `<div class="panel" style="max-width:400px;margin:30px auto">
+    <div class="panel-head"><h2>${signupMode ? 'Create your FlowCore account' : 'Log in to FlowCore'}</h2></div>
+    <form id="auth-form" style="display:grid;gap:12px">
+      ${signupMode ? `<div class="role-pick"><label><input type="radio" name="role" value="business" checked><span>I am a business</span></label><label><input type="radio" name="role" value="customer"><span>I am a customer</span></label></div>
+      <input class="auth-input" name="name" placeholder="Business name or your name" maxlength="60" required>
+      <input class="auth-input" name="phone" placeholder="Phone number, e.g. 0244000000" inputmode="tel" maxlength="20">` : ''}
+      <input class="auth-input" name="email" type="email" placeholder="Email" autocomplete="email" required>
+      <input class="auth-input" name="password" type="password" placeholder="Password (6+ characters)" autocomplete="${signupMode ? 'new-password' : 'current-password'}" minlength="6" required>
+      <button class="btn primary" type="submit">${signupMode ? 'Create account' : 'Log in'}</button>
+      <button class="btn secondary" type="button" id="switch-mode">${signupMode ? 'I already have an account' : 'Create a new account'}</button>
+      <p id="auth-msg" style="margin:0;font-size:13px">${esc(message || '')}</p>
+    </form>
+    <p style="margin:14px 0 0;font-size:11px;color:var(--muted);text-align:center">Produced by ${OWNER}</p></div>`;
 }
+
+document.addEventListener('click', e => {
+  if (e.target.id === 'switch-mode') { signupMode = !signupMode; loginScreen(); }
+});
 
 document.addEventListener('submit', async e => {
   if (e.target.id !== 'auth-form') return;
   e.preventDefault();
   const msg = $('#auth-msg');
   if (!sb) { msg.textContent = bootError || 'Cloud connection is not ready.'; return; }
-  const mode = e.submitter ? e.submitter.dataset.mode : 'login';
-  const email = e.target.elements.email.value.trim();
-  const password = e.target.elements.password.value;
+  const el = e.target.elements;
+  const email = el.email.value.trim(), password = el.password.value;
   msg.textContent = 'Please wait…';
   try {
-    if (mode === 'signup') {
-      const { data, error } = await sb.auth.signUp({ email, password });
+    if (signupMode) {
+      const chosen = (new FormData(e.target)).get('role') === 'customer' ? 'customer' : 'business';
+      const { data, error } = await sb.auth.signUp({ email, password, options: { data: { role: chosen, name: el.name.value.trim(), phone: el.phone.value.trim() } } });
       if (error) { msg.textContent = error.message; return; }
       msg.textContent = data.session ? '' : 'Account created. Check your email and tap the confirmation link, then log in.';
     } else {
@@ -430,22 +726,28 @@ document.addEventListener('submit', async e => {
   }
 });
 
-const logoutBtn = $('#logout');
-if (logoutBtn) logoutBtn.addEventListener('click', async () => { if (sb) await sb.auth.signOut(); });
-
 async function start(session) {
   if (!session) {
-    user = null;
-    if (logoutBtn) logoutBtn.hidden = true;
+    user = null; role = 'business'; page = 'dashboard';
+    undoStack.length = 0; redoStack.length = 0;
+    $('#logout').hidden = true;
+    setStatus('Logged out');
     loginScreen();
     return;
   }
   if (user && user.id === session.user.id) return;
-  user = session.user;    document.body.classList.remove('logged-out');
-  if (logoutBtn) logoutBtn.hidden = false;
-  db = await load();
-  setStatus('Saved to the cloud');
+  user = session.user;
+  await loadProfile();
+  page = role === 'customer' ? 'market' : 'dashboard';
+  if (role === 'business') db = await load();
+  undoStack.length = 0; redoStack.length = 0;
+  document.body.classList.remove('logged-out');
+  document.body.classList.toggle('is-customer', role === 'customer');
+  $('#logout').hidden = false;
+  setStatus(role === 'business' ? 'Saved to the cloud' : 'Customer');
   show();
+  loadListings(); loadEnquiries();
+  if (role === 'business') syncListings();
 }
 
 if (!sb) {
