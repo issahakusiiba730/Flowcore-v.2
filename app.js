@@ -3,7 +3,8 @@
 /* ================= Cloud connection ================= */
 // Paste your own project URL and publishable key between the quotes.
 const SUPABASE_URL = 'https://pzgbwpubcgjeizrzbeae.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_cXoVwZhAeMncubYskuuerQ_nyCUrxDE';
+const SUPABASE_KEY = '
+sb_publishable_cXoVwZhAeMncubYskuuerQ_nyCUrxDE';
 
 let sb = null;
 let user = null;
@@ -265,7 +266,8 @@ function show() {
   buildNav();
   (PAGES[page] || dashboard)();
   updateUndoButtons();
- /* ================= Forms (add / edit) ================= */
+}
+/* ================= Forms (add / edit) ================= */
 function formConfig(type, r = {}) {
   const f = (name, label, t, value, extra = {}) => ({ name, label, type: t, value, ...extra });
   const editing = !!r.id;
@@ -554,7 +556,6 @@ function importBackup(file) {
     } catch (e) { toast('That file is not a valid FlowCore backup.'); }
   };
   reader.readAsText(file);
-} 
 }
 /* ================= Events ================= */
 $('#undo').addEventListener('click', undo);
